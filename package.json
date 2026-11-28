@@ -1,6 +1,6 @@
 {
   "name": "@weirdmm/olliecli",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "OllieChat AI in your terminal: free models, no API key, with a coding agent",
   "type": "module",
   "bin": {
