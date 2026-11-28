@@ -62,3 +62,24 @@ export async function imageFromPath(text: string, cwd: string): Promise<ImageDat
 export function dataUrl(image: ImageData): string {
   return `data:${image.mime};base64,${image.data.toString('base64')}`;
 }
+
+function pipe(command: string, args: string[], input: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(command, args, { timeout: 5_000, windowsHide: true }, error => error ? reject(error) : resolve());
+    child.stdin?.end(input);
+  });
+}
+
+/**
+ * Puts text on the system clipboard. The native tool covers local terminals (including ones without OSC 52, such as
+ * Terminal.app); OSC 52 also reaches the user's own clipboard over SSH in terminals that support it.
+ */
+export async function copyText(text: string, stdout: NodeJS.WriteStream = process.stdout): Promise<boolean> {
+  if (stdout.isTTY) stdout.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`);
+  try {
+    if (process.platform === 'darwin') await pipe('pbcopy', [], text);
+    else if (process.platform === 'win32') await pipe('powershell', ['-NoProfile', '-Command', '$input | Set-Clipboard'], text);
+    else await pipe('wl-copy', [], text).catch(() => pipe('xclip', ['-selection', 'clipboard'], text));
+    return true;
+  } catch { return Boolean(stdout.isTTY); }
+}

@@ -90,7 +90,9 @@ export function newSession(cwd: string, model: string): Session {
   return { version: 1, id: randomUUID(), title: 'New conversation', cwd, createdAt: timestamp, updatedAt: timestamp, model, messages: [], entries: [] };
 }
 
+/** Sessions with no messages are never written, so opening and quitting leaves no empty entry in /resume. */
 export async function saveSession(session: Session): Promise<void> {
+  if (!session.messages.length) return;
   session.updatedAt = new Date().toISOString();
   await atomicJson(path.join(storeDirectory(), 'sessions', `${session.id}.json`), sessionSchema.parse(session));
 }
@@ -104,7 +106,7 @@ export async function listSessions(): Promise<Session[]> {
     try { return sessionSchema.parse(JSON.parse(await readFile(path.join(directory, name), 'utf8'))); }
     catch { return undefined; }
   }));
-  return results.filter((value): value is Session => Boolean(value)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return results.filter((value): value is Session => Boolean(value?.messages.length)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function loadSession(id: string): Promise<Session> {

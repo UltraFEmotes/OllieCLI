@@ -155,11 +155,11 @@ The footer and side panel show how much of the context window (128k tokens by de
 | Ctrl+C | Stop a response, or save and exit when idle |
 | Y / A / N in a tool review | Allow once / always allow that tool this session / decline; Enter declines |
 
-**Mouse:** the wheel scrolls the conversation. Click the mode, model, effort, or context meter in the footer; click a tool result to expand its full output; click command suggestions, question options, approval buttons, and side-panel sections.
+**Mouse:** the wheel scrolls the conversation. Drag to select text; it copies to your clipboard when you let go (a multi-line selection stays on the conversation or side-panel side it started on). Click the mode, model, effort, or context meter in the footer; click a tool result to expand its full output; click command suggestions, question options, approval buttons, and side-panel sections.
 
 **Side panel:** on terminals at least 110 columns wide, a panel shows the session, mode, model, a context meter, the agent's task list, MCP servers, loaded extensions, and files changed. Toggle it with Ctrl+B or the header button.
 
-The app uses the terminal's alternate screen and captures the mouse wheel, so scrolling moves through the conversation instead of your terminal's history. Your previous terminal content returns on exit. Mouse capture blocks plain click-and-drag selection; hold Option (iTerm2/Terminal) or Shift (most Linux terminals) while dragging to select text, or start with `--no-mouse` to leave the mouse to your terminal. A terminal of at least 45 columns × 18 rows is required; 90 × 30 or larger is more comfortable. Set `OLLIECHAT_REDUCED_MOTION=1`, use `--no-motion`, or enable Ink's `INK_SCREEN_READER=true` to disable decorative animation. Standard `NO_COLOR` is respected by Ink.
+The app uses the terminal's alternate screen and captures the mouse wheel, so scrolling moves through the conversation instead of your terminal's history. Your previous terminal content returns on exit. Selecting with the mouse copies through the system clipboard (`pbcopy`, PowerShell, or `wl-copy`/`xclip`) and OSC 52, so it also works over SSH in terminals that support it. To use your terminal's own selection instead, hold Option (iTerm2/Terminal) or Shift (most Linux terminals) while dragging, or start with `--no-mouse`. A terminal of at least 45 columns × 18 rows is required; 90 × 30 or larger is more comfortable. Set `OLLIECHAT_REDUCED_MOTION=1`, use `--no-motion`, or enable Ink's `INK_SCREEN_READER=true` to disable decorative animation. Standard `NO_COLOR` is respected by Ink.
 
 ## Coding tools
 
@@ -187,7 +187,7 @@ Live counters start as UTF-8 byte-based estimates, visibly marked `~`. Final pro
 
 Config and sessions live in `~/.config/olliechat`, respecting `XDG_CONFIG_HOME`. Override the directory with `OLLIECHAT_HOME`. Files are created with mode `0600` and directories with `0700` on systems supporting POSIX permissions. Sessions contain prompts, answers, file context, and tool results in plaintext. Config also holds the anonymous client ID. Configs from 0.1 that pointed at another provider are migrated to OllieChat and its default model.
 
-Sessions save after every response, and when switching conversations or exiting. On exit, the CLI prints the full saved session ID and a copyable `olliecli resume SESSION_ID` command after restoring your terminal. Even an empty session is saved when you exit. Preview sessions include `--demo` in the suggested command.
+Sessions save after every response, and when switching conversations or exiting. On exit, the CLI prints the full saved session ID and a copyable `olliecli resume SESSION_ID` command after restoring your terminal. A session that never got a message is not saved, so it never clutters `/resume`. Preview sessions include `--demo` in the suggested command.
 
 Resume inside the app with `/resume SESSION_ID`, `/resume latest`, or `/resume` to open the picker. From your shell, use `olliecli resume SESSION_ID` (a unique ID prefix works too), `olliecli resume latest`, or simply `olliecli resume` for the latest saved session. The existing `--resume` flag remains supported. Resuming restores history while retaining the current model and launch workspace. To use an older conversation's original workspace, pass it explicitly with `--cwd`. Export never overwrites an existing file.
 

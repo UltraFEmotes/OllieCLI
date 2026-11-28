@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, symlink, writeFile, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { shellDescription, executeTool, workspacePath } from '../src/tools.js';
@@ -34,7 +34,14 @@ test('config and conversations round-trip with private file permissions, without
   t.after(async () => { if (previous) process.env.OLLIECHAT_HOME = previous; else delete process.env.OLLIECHAT_HOME; await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
   await saveConfig(defaultConfig); assert.deepEqual(await loadConfig(), defaultConfig);
   assert.equal((await stat(path.join(cwd, 'config.json'))).mode & 0o777, 0o600);
+  // Opening and quitting without sending anything leaves nothing behind in /resume.
+  await saveSession(newSession(cwd, 'model'));
+  await assert.rejects(() => loadSession('latest'), /No saved conversation/);
+  await mkdir(path.join(cwd, 'sessions'));
+  await writeFile(path.join(cwd, 'sessions', '00000000-0000-4000-8000-000000000000.json'), JSON.stringify({ ...newSession(cwd, 'model'), id: '00000000-0000-4000-8000-000000000000' }));
+  await assert.rejects(() => loadSession('latest'), /No saved conversation/);
   const session = newSession(cwd, 'model'); session.title = 'Saved work';
+  session.messages.push({ role: 'user', content: 'hello' });
   await saveSession(session);
   assert.equal((await loadSession(session.id.slice(0, 8))).title, 'Saved work');
   assert.equal((await loadSession('latest')).id, session.id);

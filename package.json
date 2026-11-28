@@ -30,6 +30,7 @@
     "ink": "^8.0.0",
     "ink-text-input": "^6.0.0",
     "react": "^19.3.1",
+    "slice-ansi": "^10.0.1",
     "string-width": "^9.0.0",
     "zod": "^4.6.7"
   },

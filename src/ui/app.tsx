@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Text, useApp, useInput, usePaste, useWindowSize } from 'ink';
+import { Box, Text, useApp, useInput, usePaste, useStdout, useWindowSize, type DOMElement } from 'ink';
 import { randomUUID } from 'node:crypto';
 import { appendFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -11,7 +11,7 @@ import { attachFile, workspacePath } from '../tools.js';
 import { count, duration, errorMessage, estimateTokens, graphemes, safeText } from '../text.js';
 import { efforts, type Approval, type Config, type Entry, type LiveTurn, type Mode, type Question, type Session } from '../types.js';
 import { QuestionPanel } from './questions.js';
-import { clipboardImage, dataUrl, imageFromPath, type ImageData } from '../clipboard.js';
+import { clipboardImage, copyText, dataUrl, imageFromPath, type ImageData } from '../clipboard.js';
 import { expandCommand, gitBranch, installPlugin, loadExtensions, readSkill, removePlugin } from '../extensions.js';
 import { emptyRuntime, runtimeInstructions, type Runtime } from '../runtime.js';
 import { compactMessages, contextTokens } from '../compact.js';
@@ -21,7 +21,8 @@ import { theme as t } from './theme.js';
 import { ComposerLines, composerLayout } from './composer.js';
 import type { SessionExit } from '../session-output.js';
 import { version } from '../version.js';
-import { mouse } from './mouse.js';
+import { mouse, type Point } from './mouse.js';
+import { Selection } from './selection.js';
 import { Clickable, dispatchClick } from './clickable.js';
 import { Sidebar, contextColor, modeStyle, sidebarWidth } from './sidebar.js';
 
@@ -112,6 +113,8 @@ export function App({ initialConfig, initialSession, initialDemo = false, initia
   const queueRows = queued.length ? Math.min(3, queued.length) + (queued.length > 3 ? 1 : 0) : 0;
   const sidebarShown = config.sidebar && columns >= 110 && rows >= 24;
   const contentWidth = width - (sidebarShown ? sidebarWidth + 1 : 0);
+  const sidebarRef = useRef(sidebarShown);
+  sidebarRef.current = sidebarShown;
   const layout = useMemo(() => composerLayout(input, cursor, width - 6), [input, cursor, width]);
   const composerRows = Math.min(4, layout.rows.length);
   const viewportHeight = Math.max(4, rows - 9 - composerRows - suggestionHeight - queueRows);
@@ -148,6 +151,8 @@ export function App({ initialConfig, initialSession, initialDemo = false, initia
   }, [runtime]);
   const scrollMaxRef = useRef(0);
   scrollMaxRef.current = scrollMax;
+  const stdout = useStdout().stdout as NodeJS.WriteStream;
+  const selection = useMemo(() => new Selection(stdout), [stdout]);
   const scrollTargetRef = useRef<'approval' | 'transcript' | 'none'>('transcript');
   scrollTargetRef.current = approval ? 'approval' : modal || asking ? 'none' : 'transcript';
   useEffect(() => {
@@ -156,9 +161,20 @@ export function App({ initialConfig, initialSession, initialDemo = false, initia
       else if (scrollTargetRef.current === 'transcript') setOffset(value => Math.max(0, Math.min(scrollMaxRef.current, value - direction * 3)));
     };
     const onClick = (x: number, y: number) => { dispatchClick(x, y); };
-    mouse.on('scroll', onScroll); mouse.on('click', onClick);
-    return () => { mouse.off('scroll', onScroll); mouse.off('click', onClick); };
-  }, []);
+    // Dragging highlights text on screen; releasing copies it, like a terminal with copy-on-select.
+    const onSelect = (from: Point, to: Point, done: boolean) => {
+      // With the side panel open, a selection stays on the side it started on, so copying a reply skips the panel.
+      const divider = sidebarRef.current ? stdout.columns - 2 - sidebarWidth : undefined;
+      const bounds: [number, number] = divider === undefined ? [0, stdout.columns] : from.x < divider ? [0, divider - 1] : [divider, stdout.columns];
+      const text = selection.update(from, to, bounds);
+      if (!done) return;
+      selection.clear();
+      if (!text.trim()) return;
+      void copyText(text, stdout).then(copied => setFlash(copied ? `Copied ${count(text.length)} characters` : 'Could not reach the clipboard'));
+    };
+    mouse.on('scroll', onScroll); mouse.on('click', onClick); mouse.on('select', onSelect);
+    return () => { mouse.off('scroll', onScroll); mouse.off('click', onClick); mouse.off('select', onSelect); selection.clear(); };
+  }, [selection, stdout]);
 
   function updateInput(value: string, position = graphemes(value).length) {
     inputRef.current = value; cursorRef.current = position;
@@ -188,12 +204,12 @@ export function App({ initialConfig, initialSession, initialDemo = false, initia
     exitingRef.current = true;
     try {
       await saveSession(sessionRef.current);
-      exit({ sessionId: sessionRef.current.id, preview: demo } satisfies SessionExit);
+      exit(sessionRef.current.messages.length ? { sessionId: sessionRef.current.id, preview: demo } satisfies SessionExit : undefined);
     } catch (error) { exitingRef.current = false; notice(`Could not save before exit: ${errorMessage(error)}`, true); }
   }
 
   async function startFresh() {
-    if (sessionRef.current.messages.length) await saveSession(sessionRef.current);
+    await saveSession(sessionRef.current);
     const next = newSession(sessionRef.current.cwd, configRef.current.connection.model);
     sessionRef.current = next; setSession(next); setEntries([]); setOffset(0); setAttachments([]); setExpanded(new Set());
   }
@@ -202,7 +218,7 @@ export function App({ initialConfig, initialSession, initialDemo = false, initia
     // Resolve "latest" before saving the current session, which changes ordering.
     const restored = await loadSession(id);
     const current = sessionRef.current;
-    if (current.messages.length || current.entries.length) await saveSession(current);
+    await saveSession(current);
     if (restored.id === current.id) { setFlash(`Already in session ${current.id}`); return; }
     // Retain the launch workspace: resuming history never silently changes tool access.
     restored.cwd = current.cwd;
@@ -686,7 +702,7 @@ export function App({ initialConfig, initialSession, initialDemo = false, initia
     : <Welcome config={config} demo={demo} width={contentWidth} compact={rows < 30} height={viewportHeight} info={extensionInfo}
       onAction={action => action === 'mode' ? cycleMode() : runSlash(`/${action}`)} />;
 
-  return <Box flexDirection="column" height={rows} paddingX={2}>
+  return <Box ref={(node: DOMElement | null) => selection.attach(node)} flexDirection="column" height={rows} paddingX={2}>
     <Box justifyContent="space-between" height={2} flexShrink={0}>
       <Text wrap="truncate-end"><Text color={t.purple}>◉ </Text><Brand /><Text color={t.faint}> / </Text><Text color={t.muted}>{safeText(path.basename(session.cwd))}</Text>{branch && <Text color={t.faint}>  ⎇ {safeText(branch)}</Text>}</Text>
       <Box gap={2}>
